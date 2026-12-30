@@ -45,7 +45,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
         run: |
           : "${APPS_SCRIPT_URL:?secret GitHub APPS_SCRIPT_URL manquant}"
-          jq -n '{APPS_SCRIPT_URL: env.APPS_SCRIPT_URL}' > "$RUNNER_TEMP/secrets.json"
+          jq -n '{APPS_SCRIPT_URL: env.APPS_SCRIPT_URL, TURNSTILE_SECRET: env.TURNSTILE_SECRET} | map_values(select(. != ""))' > "$RUNNER_TEMP/secrets.json"
           npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets.json"
