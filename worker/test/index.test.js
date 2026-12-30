@@ -35,7 +35,7 @@ test("transmet le corps tel quel et confirme sans divulguer le lien Drive", asyn
 test("répond au preflight CORS sans appeler l'Apps Script", async () => {
   const response = await send({ method: "OPTIONS" });
   assert.equal(response.status, 204);
-  assert.equal(response.headers.get("Access-Control-Allow-Headers"), "Content-Type");
+  assert.equal(response.headers.get("Access-Control-Allow-Headers"), "Content-Type, X-Turnstile-Token");
   assert.equal(upstream.mock.callCount(), 0);
 });
 
@@ -70,6 +70,29 @@ test("signale un échec quand l'Apps Script ne confirme pas", async () => {
     assert.equal(response.status, 502);
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), ORIGIN);
     assert.doesNotMatch(await response.text(), /id interne/);
+  }
+});
+
+test("avec Turnstile, n'enregistre que si le jeton est validé", async () => {
+  const bindings = { ...env, TURNSTILE_SECRET: "secret" };
+  const headers = { "X-Turnstile-Token": "jeton" };
+  const cases = [
+    { headers: {}, siteverify: { success: true }, status: 403, saved: false },
+    { headers, siteverify: { success: false, "error-codes": ["timeout-or-duplicate"] }, status: 403, saved: false },
+    { headers, siteverify: null, status: 403, saved: false },
+    { headers, siteverify: { success: true }, status: 200, saved: true },
+  ];
+  mock.method(console, "warn", () => {});
+  for (const { headers, siteverify, status, saved } of cases) {
+    const urls = [];
+    upstream.mock.mockImplementation(async (url, options) => {
+      urls.push(url);
+      if (url === env.APPS_SCRIPT_URL) return Response.json({ status: "success" });
+      assert.deepEqual(JSON.parse(options.body), { secret: "secret", response: "jeton" });
+      return Response.json(siteverify);
+    });
+    assert.equal((await send({ bindings, headers })).status, status);
+    assert.equal(urls.includes(env.APPS_SCRIPT_URL), saved);
   }
 });
 

@@ -6,6 +6,8 @@
 // Une photo encodée en base64 pèse environ 4/3 de sa taille d'origine : 20 Mio ≈ photo de 15 Mio
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
 const APPS_SCRIPT_TIMEOUT_MS = 60_000;
+const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const SITEVERIFY_TIMEOUT_MS = 10_000;
 
 export default {
   async fetch(request, env) {
@@ -18,7 +20,7 @@ export default {
     const cors = {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Content-Type, X-Turnstile-Token",
       Vary: "Origin",
     };
 
@@ -32,6 +34,11 @@ export default {
     if (body.byteLength === 0) return reply(400, "Signalement vide", cors);
     if (body.byteLength > MAX_BODY_BYTES) return reply(413, "Photo trop lourde", cors);
 
+    // Sans secret, la vérification anti-robot est désactivée
+    if (env.TURNSTILE_SECRET && !(await isHuman(env.TURNSTILE_SECRET, request.headers.get("X-Turnstile-Token")))) {
+      return reply(403, "La vérification anti-robot a échoué", cors);
+    }
+
     try {
       await saveReport(env.APPS_SCRIPT_URL, body);
     } catch (error) {
@@ -41,6 +48,25 @@ export default {
     return reply(200, null, cors);
   },
 };
+
+/** Vérifie le jeton Turnstile ; en cas de panne de la vérification, l'envoi est refusé. */
+async function isHuman(secret, token) {
+  if (!token) return false;
+  try {
+    const response = await fetch(SITEVERIFY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secret, response: token }),
+      signal: AbortSignal.timeout(SITEVERIFY_TIMEOUT_MS),
+    });
+    const result = await response.json();
+    if (!result.success) console.warn("Jeton Turnstile refusé :", result["error-codes"]);
+    return result.success === true;
+  } catch (error) {
+    console.error("Vérification Turnstile impossible :", error.message);
+    return false;
+  }
+}
 
 /** Transmet le signalement et lève une erreur si l'Apps Script ne confirme pas l'enregistrement. */
 async function saveReport(url, body) {
