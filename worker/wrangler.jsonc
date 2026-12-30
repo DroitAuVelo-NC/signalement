@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "signalement",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": {
+    // Origines autorisées à appeler le Worker, séparées par des virgules
+    "ALLOWED_ORIGINS": "https://droitauvelo.nc"
+  }
+  // APPS_SCRIPT_URL est un secret : voir README.md
+}
